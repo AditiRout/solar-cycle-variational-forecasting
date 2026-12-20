@@ -4,6 +4,8 @@ benchmark."""
 
 import numpy as np
 import torch
+
+torch.backends.mkldnn.enabled = False
 from torch.utils.data import DataLoader
 
 from data_loader import SolarDataset, make_origin_split

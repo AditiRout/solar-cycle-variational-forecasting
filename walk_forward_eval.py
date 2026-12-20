@@ -31,6 +31,8 @@ import pandas as pd
 import torch
 from torch.utils.data import DataLoader
 
+torch.backends.mkldnn.enabled = False
+
 from data_loader import (SILSO_URL, SolarDataset, centered_smooth,
                          load_silso, make_origin_split)
 from models.wavenet_vrnn import WaveNetVRNN, elbo_loss
@@ -38,6 +40,11 @@ from models.wavenet_vrnn import WaveNetVRNN, elbo_loss
 # Month of minimum preceding each cycle (consensus values; VERIFY against
 # SILSO's published cycle table before the paper and cite it).
 CYCLE_MINIMA = {
+    16: "1923-08",
+    17: "1933-09",
+    18: "1944-02",
+    19: "1954-04",
+    20: "1964-10",
     21: "1976-03",
     22: "1986-09",
     23: "1996-05",
