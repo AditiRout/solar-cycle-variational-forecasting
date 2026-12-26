@@ -61,7 +61,7 @@ class WaveNetFeatureExtractor(nn.Module):
         x = self.conv_in(x.transpose(1, 2))
         for layer in self.dilated_layers:
             x = F.relu(layer(x)) + x           # residual connection
-        return x.transpose(1, 2).contiguous()              # (batch, time, channels)
+        return x.transpose(1, 2)               # (batch, time, channels)
 
 
 class WaveNetVRNN(nn.Module):
@@ -74,21 +74,30 @@ class WaveNetVRNN(nn.Module):
         self.feature_extractor = WaveNetFeatureExtractor(in_channels=input_dim)
         self.lstm = nn.LSTM(64, hidden_dim, batch_first=True)
 
-        # Approximate posterior q(z | x)
-        self.fc_mu = nn.Linear(hidden_dim, latent_dim)
-        self.fc_logvar = nn.Linear(hidden_dim, latent_dim)
-
-        # Conditional prior p(z | c) from precursor features, if used
+        # Precursor features must reach the forecast DIRECTLY: a conditional
+        # prior alone only touches the KL term during training, so at
+        # inference (z ~ q(z|x)) the features would have no path to the
+        # output. c is embedded and concatenated into both the posterior
+        # head and the decoder.
+        cdim = 16 if precursor_dim > 0 else 0
         if precursor_dim > 0:
+            self.c_embed = nn.Sequential(
+                nn.Linear(precursor_dim, 16), nn.ReLU(),
+            )
             self.prior_net = nn.Sequential(
                 nn.Linear(precursor_dim, 64), nn.ReLU(),
                 nn.Linear(64, 2 * latent_dim),
             )
 
-        # Decoder sees both the sampled z and the deterministic history
-        # summary h; z alone forces all history through the bottleneck.
+        # Approximate posterior q(z | x, c)
+        self.fc_mu = nn.Linear(hidden_dim + cdim, latent_dim)
+        self.fc_logvar = nn.Linear(hidden_dim + cdim, latent_dim)
+
+        # Decoder sees the sampled z, the deterministic history summary h,
+        # and the precursor embedding; z alone would force everything
+        # through the bottleneck.
         self.decoder = nn.Sequential(
-            nn.Linear(latent_dim + hidden_dim, 128),
+            nn.Linear(latent_dim + hidden_dim + cdim, 128),
             nn.ReLU(),
             nn.Linear(128, forecast_len * 2),  # per-month mean and logvar
         )
@@ -103,13 +112,16 @@ class WaveNetVRNN(nn.Module):
         _, (h_n, _) = self.lstm(features)
         h = h_n[-1]
 
+        if self.precursor_dim > 0:
+            if c is None:
+                raise ValueError("precursor_dim > 0 but no features passed.")
+            h = torch.cat([h, self.c_embed(c)], dim=-1)
+
         z_mu = self.fc_mu(h)
         z_logvar = torch.clamp(self.fc_logvar(h), LOGVAR_MIN, LOGVAR_MAX)
         z = self.reparameterize(z_mu, z_logvar)
 
         if self.precursor_dim > 0:
-            if c is None:
-                raise ValueError("precursor_dim > 0 but no features passed.")
             prior = self.prior_net(c)
             p_mu, p_logvar = prior.chunk(2, dim=-1)
             p_logvar = torch.clamp(p_logvar, LOGVAR_MIN, LOGVAR_MAX)

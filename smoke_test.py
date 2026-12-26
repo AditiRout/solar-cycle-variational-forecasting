@@ -4,13 +4,11 @@ benchmark."""
 
 import numpy as np
 import torch
-
-torch.backends.mkldnn.enabled = False
 from torch.utils.data import DataLoader
 
 from data_loader import SolarDataset, make_origin_split
 from models.wavenet_vrnn import WaveNetVRNN, elbo_loss, WaveNetFeatureExtractor
-from walk_forward_eval import evaluate_cycle, predict
+from walk_forward_eval import evaluate_cycle, predict_ensemble
 
 # --- 1. Causality check: perturbing a future input must not change past outputs
 fe = WaveNetFeatureExtractor()
@@ -58,7 +56,7 @@ print(f"one training pass ok, last loss {loss.item():.4f} "
 # --- 3. MC prediction + metrics
 import walk_forward_eval as wfe
 wfe.MC_SAMPLES = 10
-mean, sigma = predict(model, split, device)
+mean, sigma = predict_ensemble([model], split, device, use_precursors=False)
 truth = raw[665: 665 + 132]
 res = evaluate_cycle(mean, sigma, truth)
 assert np.all(np.isfinite(mean)) and np.all(sigma > 0)

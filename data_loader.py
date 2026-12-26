@@ -37,10 +37,13 @@ def load_silso(source=SILSO_URL):
                  "StdDev", "Observations", "Definitive"]
     df = pd.read_csv(source, sep=";", header=None, names=col_names)
     df["SSN"] = df["SSN"].replace([-1.0, -1], np.nan).interpolate()
-    # Month index as a pandas PeriodIndex for unambiguous date arithmetic
+    # Month index as pandas Periods for unambiguous date arithmetic
+    # (built via to_datetime: the PeriodIndex fields constructor was
+    # removed in pandas 3)
     dates = pd.to_datetime(
-    {"year": df["Year"].astype(int), "month": df["Month"].astype(int), "day": 1}
-     )
+        {"year": df["Year"].astype(int), "month": df["Month"].astype(int),
+         "day": 1}
+    )
     df["Date"] = dates.dt.to_period("M")
     return df
 
